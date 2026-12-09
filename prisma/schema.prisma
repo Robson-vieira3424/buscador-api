@@ -1,0 +1,73 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Category {
+  GPU
+  SSD
+  CPU
+  OTHER
+}
+
+enum WatchType {
+  PRODUCT_URL // página de um produto específico (KaBuM, Pichau, Terabyte...)
+  SEARCH      // busca por termo (Mercado Livre)
+}
+
+model Watch {
+  id            Int        @id @default(autoincrement())
+  name          String
+  category      Category   @default(OTHER)
+  type          WatchType
+  url           String?
+  query         String?
+  // filtros opcionais da busca (ex.: ignorar anúncios com "usado", "defeito")
+  mustInclude   String[]   @default([])
+  mustExclude   String[]   @default([])
+  targetPrice   Decimal?   @db.Decimal(10, 2)
+  dropPercent   Int?       // alerta se cair X% abaixo da média dos últimos 7 dias
+  active        Boolean    @default(true)
+  lastCheckedAt DateTime?
+  lastError     String?
+  createdAt     DateTime   @default(now())
+  prices        PricePoint[]
+  alerts        Alert[]
+}
+
+model PricePoint {
+  id          Int      @id @default(autoincrement())
+  watchId     Int
+  watch       Watch    @relation(fields: [watchId], references: [id], onDelete: Cascade)
+  title       String
+  price       Decimal  @db.Decimal(10, 2)
+  url         String
+  store       String
+  inStock     Boolean  @default(true)
+  collectedAt DateTime @default(now())
+
+  @@index([watchId, collectedAt])
+}
+
+model Alert {
+  id      Int      @id @default(autoincrement())
+  watchId Int
+  watch   Watch    @relation(fields: [watchId], references: [id], onDelete: Cascade)
+  price   Decimal  @db.Decimal(10, 2)
+  url     String
+  reason  String
+  sentAt  DateTime @default(now())
+
+  @@index([watchId, sentAt])
+}
+
+// guarda o refresh_token do Mercado Livre, que muda a cada renovação
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

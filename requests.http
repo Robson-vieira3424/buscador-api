@@ -1,0 +1,63 @@
+### Exemplos para o REST Client do VS Code (ou copie pro Insomnia/Postman)
+@api = http://localhost:3010
+
+### Testar o bot do Telegram
+POST {{api}}/monitor/test-telegram
+
+### GPU — página de produto específica (cole o link real do produto)
+POST {{api}}/watches
+Content-Type: application/json
+
+{
+  "name": "RTX 5060 8GB - KaBuM",
+  "category": "GPU",
+  "type": "PRODUCT_URL",
+  "url": "https://www.kabum.com.br/produto/COLE-O-LINK-AQUI",
+  "targetPrice": 1999.90,
+  "dropPercent": 8
+}
+
+### SSD — outra loja
+POST {{api}}/watches
+Content-Type: application/json
+
+{
+  "name": "SSD NVMe 1TB - Pichau",
+  "category": "SSD",
+  "type": "PRODUCT_URL",
+  "url": "https://www.pichau.com.br/COLE-O-LINK-AQUI",
+  "targetPrice": 399.90
+}
+
+### Processador — busca no Mercado Livre (precisa das credenciais ML no .env)
+POST {{api}}/watches
+Content-Type: application/json
+
+{
+  "name": "Ryzen 7 7700",
+  "category": "CPU",
+  "type": "SEARCH",
+  "query": "processador ryzen 7 7700",
+  "mustInclude": ["7700"],
+  "mustExclude": ["usado", "7700x", "defeito", "cooler"],
+  "targetPrice": 1300,
+  "dropPercent": 10
+}
+
+### Listar
+GET {{api}}/watches
+
+### Testar um item SEM mandar mensagem (veja se o preço foi lido certo)
+POST {{api}}/monitor/run/1?notify=false
+
+### Rodar todos agora
+POST {{api}}/monitor/run
+
+### Histórico de preço (30 dias)
+GET {{api}}/watches/1/history?days=30
+
+### Ajustar preço-alvo
+PATCH {{api}}/watches/1
+Content-Type: application/json
+
+{ "targetPrice": 1899.90 }

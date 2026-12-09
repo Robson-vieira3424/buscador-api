@@ -1,0 +1,96 @@
+# promo-watch
+
+API em NestJS que monitora preços de hardware (GPU, SSD, processador...) em intervalos
+configuráveis e manda alerta no Telegram quando o preço entra em promoção.
+
+## Como funciona
+
+```
+cron (a cada N min) ─▶ coletores ─▶ histórico de preço (Postgres) ─▶ regra de alerta ─▶ Telegram
+```
+
+- **Watch**: um item monitorado. Pode ser:
+  - `PRODUCT_URL`: link de um produto específico em qualquer loja (KaBuM, Pichau, Terabyte, Amazon...).
+    O coletor lê o JSON-LD `schema.org/Product` que as lojas publicam para o Google, então
+    **não depende do layout da página**. Se não achar, tenta as meta tags de preço.
+  - `SEARCH`: busca por termo no Mercado Livre (API oficial), pegando o menor preço de produto novo.
+    Use `mustInclude` / `mustExclude` para filtrar anúncios errados ("usado", "7700x", "cooler"...).
+- **Regras de alerta** (qualquer uma dispara):
+  - preço ≤ `targetPrice`;
+  - preço `dropPercent`% abaixo da média dos últimos 7 dias (precisa de ≥ 3 coletas).
+- **Anti-spam**: dentro de `ALERT_COOLDOWN_HOURS` só avisa de novo se o preço cair ainda mais.
+- Itens são verificados um por vez, com `DELAY_BETWEEN_REQUESTS_MS` entre eles, para não martelar as lojas.
+
+## Subindo local
+
+```bash
+cp .env.example .env          # preencha o Telegram
+docker compose up -d db
+npm install
+npx prisma migrate dev --name init
+npm run start:dev
+```
+
+Depois use o `requests.http` para testar o Telegram e cadastrar os itens.
+Sempre teste um item novo com `POST /monitor/run/:id?notify=false` para confirmar que o preço foi lido certo.
+
+## Subindo na VPS
+
+```bash
+# na primeira vez, gere a migration localmente (comando acima) e commite a pasta prisma/migrations
+docker compose up -d --build
+```
+
+Ou sem Docker, com PM2: `npm ci && npx prisma generate && npm run build && npx prisma migrate deploy && pm2 start dist/main.js --name promo-watch`.
+
+## Telegram
+
+1. No Telegram, fale com **@BotFather** → `/newbot` → copie o token para `TELEGRAM_BOT_TOKEN`.
+2. Mande qualquer mensagem para o seu bot.
+3. Abra `https://api.telegram.org/bot<TOKEN>/getUpdates` e copie `message.chat.id` para `TELEGRAM_CHAT_ID`.
+4. `POST /monitor/test-telegram`.
+
+## Mercado Livre (opcional)
+
+A busca da API do ML exige access token. Configuração única:
+
+1. Crie um app em https://developers.mercadolivre.com.br (Minhas aplicações) com um redirect URI qualquer seu.
+2. Abra no navegador:
+   `https://auth.mercadolivre.com.br/authorization?response_type=code&client_id=SEU_APP_ID&redirect_uri=SEU_REDIRECT`
+3. Autorize e copie o `code` da URL de retorno.
+4. Troque o code pelo token:
+   ```bash
+   curl -X POST https://api.mercadolibre.com/oauth/token \
+     -d grant_type=authorization_code -d client_id=SEU_APP_ID -d client_secret=SEU_SECRET \
+     -d code=O_CODE -d redirect_uri=SEU_REDIRECT
+   ```
+5. Coloque `ML_CLIENT_ID`, `ML_CLIENT_SECRET` e o `refresh_token` retornado (`ML_REFRESH_TOKEN`) no `.env`.
+
+Depois disso a API renova o token sozinha e salva o refresh_token novo na tabela `Setting`.
+
+## Endpoints
+
+| Método | Rota | O quê |
+|---|---|---|
+| POST | `/watches` | cadastra item |
+| GET | `/watches` | lista |
+| PATCH / DELETE | `/watches/:id` | edita / remove |
+| GET | `/watches/:id/history?days=30` | histórico de preço |
+| GET | `/watches/:id/alerts` | alertas enviados |
+| POST | `/monitor/run` | roda todos agora |
+| POST | `/monitor/run/:id?notify=false` | testa um item |
+| POST | `/monitor/test-telegram` | testa o bot |
+
+> A API não tem autenticação. Deixe a porta só em `127.0.0.1` (como no docker-compose) ou coloque atrás de um proxy com auth.
+
+## Limitações conhecidas
+
+- Algumas lojas usam Cloudflare/anti-bot e podem responder 403 para `fetch`. O erro fica em `lastError`
+  do watch. Se acontecer com uma loja que você quer muito, o próximo passo é um coletor com Playwright.
+- Preço à vista no PIX nem sempre está no JSON-LD. A loja pode mostrar um valor menor na página.
+
+## Próximos passos
+
+- Coletor de agregadores (Pelando/Promobit) para pegar promoções relâmpago e cupons.
+- Comandos no bot do Telegram (`/add <link> <preço>`, `/list`) para não precisar de REST.
+- Gráfico de histórico de preço.
