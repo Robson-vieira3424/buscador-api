@@ -27,7 +27,7 @@ cron (a cada N min) ─▶ coletores ─▶ histórico de preço (Postgres) ─�
 cp .env.example .env          # preencha o Telegram
 docker compose up -d db
 npm install
-npx prisma migrate dev --name init
+npx prisma migrate deploy
 npm run start:dev
 ```
 
@@ -37,8 +37,20 @@ Sempre teste um item novo com `POST /monitor/run/:id?notify=false` para confirma
 ## Subindo na VPS
 
 ```bash
-# na primeira vez, gere a migration localmente (comando acima) e commite a pasta prisma/migrations
+git clone https://github.com/Robson-vieira3424/buscador-api.git && cd buscador-api
+cp .env.example .env && nano .env   # Telegram
 docker compose up -d --build
+docker compose logs -f api
+
+# atualizar depois
+git pull && docker compose up -d --build
+```
+
+As migrations rodam sozinhas ao subir o container (`prisma migrate deploy`).
+
+```bash
+# testar de dentro da VPS (a API só escuta em 127.0.0.1)
+curl -X POST localhost:3010/monitor/test-telegram
 ```
 
 Ou sem Docker, com PM2: `npm ci && npx prisma generate && npm run build && npx prisma migrate deploy && pm2 start dist/main.js --name promo-watch`.
