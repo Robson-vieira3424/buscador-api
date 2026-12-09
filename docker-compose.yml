@@ -6,8 +6,10 @@ services:
       POSTGRES_USER: promo
       POSTGRES_PASSWORD: promo
       POSTGRES_DB: promowatch
-    ports:
-      - "127.0.0.1:5433:5432"
+    # sem "ports": o banco só é acessível pela rede interna do compose.
+    # Para rodar local fora do Docker, descomente e ajuste o DATABASE_URL do .env:
+    # ports:
+    #   - "127.0.0.1:5434:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
 

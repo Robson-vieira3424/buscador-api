@@ -25,7 +25,7 @@ cron (a cada N min) ─▶ coletores ─▶ histórico de preço (Postgres) ─�
 
 ```bash
 cp .env.example .env          # preencha o Telegram
-docker compose up -d db
+docker compose up -d db   # antes, descomente o "ports" do db no docker-compose.yml
 npm install
 npx prisma migrate deploy
 npm run start:dev
