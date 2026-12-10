@@ -46,14 +46,18 @@ export class CouponDiscoveryService implements OnApplicationBootstrap {
   ) {}
 
   onApplicationBootstrap() {
-    const hours = Number(this.config.get('COUPON_DISCOVERY_HOURS') ?? 6);
-    if (!hours) {
-      this.logger.log('Descoberta de cupons desligada (COUPON_DISCOVERY_HOURS=0)');
+    // COUPON_DISCOVERY_MINUTES (padrão 15). COUPON_DISCOVERY_HOURS ainda é aceito por compatibilidade.
+    const rawMin = this.config.get('COUPON_DISCOVERY_MINUTES');
+    const rawHours = this.config.get('COUPON_DISCOVERY_HOURS');
+    const minutes = rawMin != null ? Number(rawMin) : rawHours != null ? Number(rawHours) * 60 : 15;
+    if (!minutes) {
+      this.logger.log('Descoberta de cupons desligada (COUPON_DISCOVERY_MINUTES=0)');
       return;
     }
-    const interval = setInterval(() => void this.discover(), hours * 3_600_000);
+    const safe = Math.max(minutes, 5); // menos que 5 min é pedir bloqueio
+    const interval = setInterval(() => void this.discover(), safe * 60_000);
     this.scheduler.addInterval('coupon-discovery', interval);
-    this.logger.log(`Descoberta de cupons a cada ${hours} h`);
+    this.logger.log(`Descoberta de cupons a cada ${safe} min`);
     if (this.config.get('RUN_ON_START') !== 'false') setTimeout(() => void this.discover(), 60_000);
   }
 
@@ -162,15 +166,17 @@ export class CouponDiscoveryService implements OnApplicationBootstrap {
     const relevant = created.filter((c) => c.status !== 'IGNORED');
     for (const coupon of relevant.slice(0, 5)) {
       const affected = await this.coupons.affectedBy(coupon);
+      const hot = affected.some((a) => a.belowTarget);
       const lines = [
-        `🎟️ <b>Cupom novo na ${escapeHtml(coupon.store)}</b>${coupon.code ? `: <code>${escapeHtml(coupon.code)}</code>` : ''}`,
+        `${hot ? '🚨 ' : ''}🎟️ <b>Cupom novo na ${escapeHtml(coupon.store)}</b>${coupon.code ? `: <code>${escapeHtml(coupon.code)}</code>` : ''}`,
         escapeHtml(ruleText(coupon)),
         `<i>${escapeHtml(coupon.title.slice(0, 140))}</i>`,
       ];
       if (affected.length) {
         lines.push('', '✅ <b>Vale para:</b>');
         for (const a of affected.slice(0, 5)) {
-          lines.push(`• ${escapeHtml(a.name)}: <s>${brl(a.price)}</s> → <b>${brl(a.finalPrice)}</b>${a.confidence === 'PROBABLE' ? ' (conferir)' : ''}`);
+          const flag = a.belowTarget ? ' 🚨 <b>abaixo do seu alvo!</b>' : '';
+          lines.push(`• ${escapeHtml(a.name)}: <s>${brl(a.price)}</s> → <b>${brl(a.finalPrice)}</b>${a.confidence === 'PROBABLE' ? ' (conferir)' : ''}${flag}`);
         }
       } else {
         const hypo = await this.coupons.hypothetical(coupon);
