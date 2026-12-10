@@ -84,7 +84,7 @@ Depois disso a API renova o token sozinha e salva o refresh_token novo na tabela
 
 O alerta olha o **preço final**: preço da página menos o melhor cupom que vale para aquele produto.
 
-- **O buscador descobre sozinho** a cada `COUPON_DISCOVERY_MINUTES` (padrão 15 min) na página de cupons da KaBuM e na Cuponomia,
+- **O buscador descobre sozinho** a cada `COUPON_DISCOVERY_MINUTES` (padrão 5 min) na página de cupons da KaBuM e na Cuponomia,
   e avisa no Telegram com o efeito nas suas placas. Você não precisa fazer nada:
   - cupom com lista de produtos → vale sozinho para os produtos da lista (🟢);
   - cupom de todo o site / categoria → entra sozinho no cálculo (🟡 conferir no carrinho). Desligue com `COUPON_AUTO_ACTIVATE=false`;

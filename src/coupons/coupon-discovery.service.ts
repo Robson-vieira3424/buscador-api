@@ -46,10 +46,10 @@ export class CouponDiscoveryService implements OnApplicationBootstrap {
   ) {}
 
   onApplicationBootstrap() {
-    // COUPON_DISCOVERY_MINUTES (padrão 15). COUPON_DISCOVERY_HOURS ainda é aceito por compatibilidade.
+    // COUPON_DISCOVERY_MINUTES (padrão 5). COUPON_DISCOVERY_HOURS ainda é aceito por compatibilidade.
     const rawMin = this.config.get('COUPON_DISCOVERY_MINUTES');
     const rawHours = this.config.get('COUPON_DISCOVERY_HOURS');
-    const minutes = rawMin != null ? Number(rawMin) : rawHours != null ? Number(rawHours) * 60 : 15;
+    const minutes = rawMin != null ? Number(rawMin) : rawHours != null ? Number(rawHours) * 60 : 5;
     if (!minutes) {
       this.logger.log('Descoberta de cupons desligada (COUPON_DISCOVERY_MINUTES=0)');
       return;
