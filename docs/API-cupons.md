@@ -7,7 +7,7 @@ Valores em reais são `number` (ex.: `4649.99`). Datas em ISO 8601 (UTC).
 
 | Campo | Valores | Significado |
 |---|---|---|
-| `status` | `PENDING` · `ACTIVE` · `IGNORED` · `EXPIRED` | estado gravado. `PENDING` = descoberto, esperando você |
+| `status` | `PENDING` · `ACTIVE` · `IGNORED` · `EXPIRED` | estado gravado. Descobertos de todo o site/categoria já nascem `ACTIVE`; `PENDING` = "produtos selecionados" sem lista (ou com lista: vale sozinho para os produtos listados) |
 | `state` | `PENDING` · `ACTIVE` · `EXPIRES_SOON` · `EXPIRED` · `IGNORED` | **use este no front** — já considera a validade (`EXPIRES_SOON` = vence em < 24h) |
 | `scope` | `LISTED` · `SITEWIDE` · `CATEGORY` · `UNKNOWN` | lista de produtos · todo o site · categorias · "produtos selecionados" sem lista |
 | `confidence` | `CONFIRMED` · `PROBABLE` | 🟢 produto está na lista / você confirmou · 🟡 regra geral, conferir no carrinho |

@@ -132,8 +132,7 @@ export class CouponDiscoveryService implements OnApplicationBootstrap {
         selectionUrl: c.selectionUrl ?? null,
         productIds: [],
         validUntil: r.validUntil ?? null,
-        // cupom de primeira compra fica registrado mas ignorado
-        status: r.firstPurchaseOnly ? 'IGNORED' : 'PENDING',
+        status: this.initialStatus(r.firstPurchaseOnly, c.selectionUrl ? 'LISTED' : r.scope),
         source: src.source,
         sourceUrl: c.link ?? src.url,
         rawText: c.text,
@@ -142,6 +141,21 @@ export class CouponDiscoveryService implements OnApplicationBootstrap {
       out.push(input);
     }
     return out;
+  }
+
+  /**
+   * Status de um cupom recém-descoberto:
+   * - primeira compra → IGNORED (fica registrado, não entra no cálculo)
+   * - todo o site / categoria → ACTIVE automaticamente (vale como 🟡 PROBABLE), a não ser que
+   *   COUPON_AUTO_ACTIVATE=false
+   * - lista de produtos → PENDING, mas já vale sozinho para os produtos que estão na lista (🟢)
+   * - "produtos selecionados" sem lista → PENDING: não dá para saber se vale, só avisa
+   */
+  private initialStatus(firstPurchaseOnly: boolean, scope: CouponInput['scope']): CouponInput['status'] {
+    if (firstPurchaseOnly) return 'IGNORED';
+    const auto = this.config.get('COUPON_AUTO_ACTIVATE') !== 'false';
+    if (auto && (scope === 'SITEWIDE' || scope === 'CATEGORY')) return 'ACTIVE';
+    return 'PENDING';
   }
 
   private async notify(created: Coupon[]) {

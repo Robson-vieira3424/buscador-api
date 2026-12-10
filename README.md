@@ -84,10 +84,13 @@ Depois disso a API renova o token sozinha e salva o refresh_token novo na tabela
 
 O alerta olha o **preço final**: preço da página menos o melhor cupom que vale para aquele produto.
 
-- **Você cadastra** (`POST /coupons`) com a regra em texto: `"10% até R$ 300, mín. R$ 3.000, em placas de vídeo"`.
-  Cupom manual já entra valendo e o buscador recheca a loja na hora.
-- **O buscador descobre** a cada `COUPON_DISCOVERY_HOURS` (padrão 6 h) na página de cupons da KaBuM e na Cuponomia.
-  Cupom descoberto fica `PENDING` e chega no Telegram com o efeito nas suas placas.
+- **O buscador descobre sozinho** a cada `COUPON_DISCOVERY_HOURS` (padrão 6 h) na página de cupons da KaBuM e na Cuponomia,
+  e avisa no Telegram com o efeito nas suas placas. Você não precisa fazer nada:
+  - cupom com lista de produtos → vale sozinho para os produtos da lista (🟢);
+  - cupom de todo o site / categoria → entra sozinho no cálculo (🟡 conferir no carrinho). Desligue com `COUPON_AUTO_ACTIVATE=false`;
+  - "produtos selecionados" sem lista → só avisa, porque não dá para saber se vale (ative pelo painel se quiser).
+- **Cadastro manual é opcional** (`POST /coupons`), para cupom que você achou por conta própria:
+  `"10% até R$ 300, mín. R$ 3.000, em placas de vídeo"`.
 - **Cruzamento**: se o cupom tem link de "produtos selecionados", o buscador abre a lista e confere se o código
   do seu produto (KaBuM `779095`) está lá. Se estiver, o cupom vale (🟢 `CONFIRMED`) mesmo sem você confirmar.
   Cupom de regra geral ("todo o site", "hardware") que você ativar vale como 🟡 `PROBABLE` (conferir no carrinho).
