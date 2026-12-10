@@ -20,6 +20,23 @@ function clean(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
+/** Texto do elemento com espaço entre os filhos ("5% OFF" + "Cupom" → "5% OFF Cupom"). */
+function textOf($: cheerio.CheerioAPI, el: Element): string {
+  return $(el)
+    .find('*')
+    .addBack()
+    .contents()
+    .filter((_, n) => n.type === 'text')
+    .map((_, n) => $(n).text())
+    .get()
+    .join(' ');
+}
+
+// cashback não é cupom: "+ até 12% de cashback", "1,1% de volta em cashback"
+const CASHBACK = /\+?\s*(?:at[ée]\s+)?\d{1,2}(?:[.,]\d{1,2})?\s*%\s*(?:de\s+)?(?:volta\s+(?:em\s+)?)?cashback/gi;
+// banners e textos institucionais da página
+const NOISE = /extens[ãa]o|links?\s+de\s+afiliados|termos\s+de\s+uso|baixe\s+o\s+app|adicionar\s+ao/i;
+
 /**
  * Encontra blocos de cupom em uma página qualquer (página de cupons da loja, Cuponomia, Promobit...).
  *
@@ -33,8 +50,9 @@ export function extractCoupons(html: string, pageUrl: string, storeDomain: strin
 
   const qualifies = new Map<Element, string>();
   $('body *').each((_, el) => {
-    const text = clean($(el).text());
+    const text = clean(textOf($, el as Element)).replace(CASHBACK, '').trim();
     if (text.length < 15 || text.length > 600) return;
+    if (NOISE.test(text)) return;
     if (!COUPON_WORDS.test(text)) return;
     // descontos distintos ("10% OFF" repetido no selo e no texto conta uma vez só)
     const hits = new Set((text.match(DISCOUNT) ?? []).map((h) => h.toLowerCase().replace(/[^\d,.%r$]/g, '')));

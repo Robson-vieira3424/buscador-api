@@ -31,6 +31,12 @@ export interface DiscoveryReport {
   candidates?: Array<CouponInput & { skipped?: string }>;
 }
 
+// produtos fora de hardware de PC — cupons só deles não interessam
+const OFF_TOPIC =
+  /\b(iphone|ipad|apple|macbook|airpods|jbl|fones?|caixas?\s+de\s+som|smartphones?|celulares?|notebooks?|smart\s*tv|tvs?|televis|ar[\s-]condicionado|geladeira|eletrodom|cadeiras?|headsets?|teclados?|mouses?|perif[ée]ricos|consoles?|playstation|xbox|nintendo|smartwatch|rel[óo]gio|impressoras?|c[âa]meras?|drones?|projetor|roteador|tablets?)\b/i;
+// hardware que você monitora — se aparecer, o cupom interessa mesmo citando outra coisa
+const ON_TOPIC = /placas?\s+de\s+v[ií]deo|\bgpus?\b|\bssds?\b|processador|\bhardware\b|\bcpus?\b|\bradeon\b|\brtx\b|\bryzen\b/i;
+
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 @Injectable()
@@ -136,7 +142,7 @@ export class CouponDiscoveryService implements OnApplicationBootstrap {
         selectionUrl: c.selectionUrl ?? null,
         productIds: [],
         validUntil: r.validUntil ?? null,
-        status: this.initialStatus(r.firstPurchaseOnly, c.selectionUrl ? 'LISTED' : r.scope),
+        status: this.initialStatus(r.firstPurchaseOnly, c.selectionUrl ? 'LISTED' : r.scope, c.text),
         source: src.source,
         sourceUrl: c.link ?? src.url,
         rawText: c.text,
@@ -155,8 +161,10 @@ export class CouponDiscoveryService implements OnApplicationBootstrap {
    * - lista de produtos → PENDING, mas já vale sozinho para os produtos que estão na lista (🟢)
    * - "produtos selecionados" sem lista → PENDING: não dá para saber se vale, só avisa
    */
-  private initialStatus(firstPurchaseOnly: boolean, scope: CouponInput['scope']): CouponInput['status'] {
+  private initialStatus(firstPurchaseOnly: boolean, scope: CouponInput['scope'], text = ''): CouponInput['status'] {
     if (firstPurchaseOnly) return 'IGNORED';
+    // cupom de produto que você não monitora (iPad, JBL, ar-condicionado...) fica registrado como IGNORED, sem aviso
+    if (scope === 'UNKNOWN' && OFF_TOPIC.test(text) && !ON_TOPIC.test(text)) return 'IGNORED';
     const auto = this.config.get('COUPON_AUTO_ACTIVATE') !== 'false';
     if (auto && (scope === 'SITEWIDE' || scope === 'CATEGORY')) return 'ACTIVE';
     return 'PENDING';
