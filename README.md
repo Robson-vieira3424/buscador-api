@@ -119,7 +119,8 @@ Para calibrar as fontes sem gravar nada: `POST /coupons/discover?dryRun=true`.
 | GET | `/coupons/:id/affected` | onde o cupom vale e o "se valer" |
 | POST | `/coupons/discover?dryRun=true` | roda a descoberta (dry-run não grava) |
 
-> A API não tem autenticação. Deixe a porta só em `127.0.0.1` (como no docker-compose) ou coloque atrás de um proxy com auth.
+> Com `API_KEY` no `.env`, toda rota exige o header `x-api-key` (menos `GET /health`). Sem `API_KEY`, a API fica aberta —
+> só aceitável enquanto ela escuta apenas em `127.0.0.1`. Painel na Vercel: [`docs/deploy-vercel.md`](docs/deploy-vercel.md).
 
 ## Limitações conhecidas
 

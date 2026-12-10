@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/backend/:path*", "destination": "/api/proxy?__path=:path*" },
+    { "source": "/((?!api/|backend/|assets/).*)", "destination": "/index.html" }
+  ]
+}
