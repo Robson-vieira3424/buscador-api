@@ -80,6 +80,23 @@ A busca da API do ML exige access token. Configuração única:
 
 Depois disso a API renova o token sozinha e salva o refresh_token novo na tabela `Setting`.
 
+## Cupons
+
+O alerta olha o **preço final**: preço da página menos o melhor cupom que vale para aquele produto.
+
+- **Você cadastra** (`POST /coupons`) com a regra em texto: `"10% até R$ 300, mín. R$ 3.000, em placas de vídeo"`.
+  Cupom manual já entra valendo e o buscador recheca a loja na hora.
+- **O buscador descobre** a cada `COUPON_DISCOVERY_HOURS` (padrão 6 h) na página de cupons da KaBuM e na Cuponomia.
+  Cupom descoberto fica `PENDING` e chega no Telegram com o efeito nas suas placas.
+- **Cruzamento**: se o cupom tem link de "produtos selecionados", o buscador abre a lista e confere se o código
+  do seu produto (KaBuM `779095`) está lá. Se estiver, o cupom vale (🟢 `CONFIRMED`) mesmo sem você confirmar.
+  Cupom de regra geral ("todo o site", "hardware") que você ativar vale como 🟡 `PROBABLE` (conferir no carrinho).
+  "Produtos selecionados" sem lista só vale depois que você ativa.
+- A média de 7 dias continua usando o preço sem cupom, para um cupom passageiro não distorcer.
+
+Contrato completo para o painel: [`docs/API-cupons.md`](docs/API-cupons.md).
+Para calibrar as fontes sem gravar nada: `POST /coupons/discover?dryRun=true`.
+
 ## Endpoints
 
 | Método | Rota | O quê |
@@ -92,6 +109,12 @@ Depois disso a API renova o token sozinha e salva o refresh_token novo na tabela
 | POST | `/monitor/run` | roda todos agora |
 | POST | `/monitor/run/:id?notify=false` | testa um item |
 | POST | `/monitor/test-telegram` | testa o bot |
+| GET | `/watches/summary` | painel: último preço, cupom e distância do alvo |
+| GET / POST | `/coupons` | lista (`?status=`) / cadastra cupom |
+| PATCH / DELETE | `/coupons/:id` | ativa, ignora, edita / remove |
+| GET | `/coupons/active-products` | produtos com cupom valendo agora |
+| GET | `/coupons/:id/affected` | onde o cupom vale e o "se valer" |
+| POST | `/coupons/discover?dryRun=true` | roda a descoberta (dry-run não grava) |
 
 > A API não tem autenticação. Deixe a porta só em `127.0.0.1` (como no docker-compose) ou coloque atrás de um proxy com auth.
 

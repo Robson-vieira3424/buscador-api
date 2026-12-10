@@ -48,6 +48,12 @@ model PricePoint {
   url         String
   store       String
   inStock     Boolean  @default(true)
+  imageUrl    String?
+  // preço depois do melhor cupom aplicável (null = nenhum cupom)
+  finalPrice  Decimal? @db.Decimal(10, 2)
+  couponId    Int?
+  coupon      Coupon?  @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  couponConfidence CouponConfidence?
   collectedAt DateTime @default(now())
 
   @@index([watchId, collectedAt])
@@ -57,7 +63,9 @@ model Alert {
   id      Int      @id @default(autoincrement())
   watchId Int
   watch   Watch    @relation(fields: [watchId], references: [id], onDelete: Cascade)
-  price   Decimal  @db.Decimal(10, 2)
+  price   Decimal  @db.Decimal(10, 2) // preço final (com cupom, se houver)
+  originalPrice Decimal? @db.Decimal(10, 2)
+  couponCode String?
   url     String
   reason  String
   sentAt  DateTime @default(now())
@@ -70,4 +78,66 @@ model Setting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+
+enum CouponStatus {
+  PENDING // descoberto automaticamente, aguardando você confirmar (só aplica se a lista confirmar)
+  ACTIVE  // vale: entra no cálculo do preço final
+  IGNORED
+  EXPIRED
+}
+
+enum CouponScope {
+  LISTED    // vale para uma lista de produtos (selectionUrl / productIds)
+  SITEWIDE  // todo o site
+  CATEGORY  // categorias específicas (categories)
+  UNKNOWN   // "produtos selecionados" sem lista conhecida
+}
+
+enum CouponSource {
+  MANUAL
+  KABUM
+  CUPONOMIA
+  PROMOBIT
+  OTHER
+}
+
+enum CouponConfidence {
+  CONFIRMED // produto está na lista do cupom, ou você confirmou
+  PROBABLE  // regra geral (todo o site / categoria) — conferir no carrinho
+}
+
+model Coupon {
+  id            Int          @id @default(autoincrement())
+  code          String?      // null = cupom aplicado via link, ou código não visível na fonte
+  store         String       // mesmo nome usado nas ofertas: kabum, pichau, terabyteshop...
+  title         String
+  discountType  DiscountType
+  value         Decimal      @db.Decimal(10, 2)
+  minPurchase   Decimal?     @db.Decimal(10, 2)
+  maxDiscount   Decimal?     @db.Decimal(10, 2)
+  scope         CouponScope  @default(UNKNOWN)
+  categories    Category[]   @default([])
+  excludes      String[]     @default([]) // palavras que excluem o produto ("placa de vídeo", "apple")
+  selectionUrl  String?
+  productIds    String[]     @default([]) // códigos dos produtos da seleção (ex.: KaBuM 779095)
+  selectionCheckedAt DateTime?
+  appliesOnPix  Boolean      @default(true)
+  validUntil    DateTime?
+  status        CouponStatus @default(PENDING)
+  source        CouponSource @default(MANUAL)
+  sourceUrl     String?
+  rawText       String?
+  dedupeKey     String       @unique
+  lastSeenAt    DateTime     @default(now())
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  pricePoints   PricePoint[]
+
+  @@index([store, status])
 }

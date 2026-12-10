@@ -7,6 +7,7 @@ export interface Offer {
   url: string;
   store: string;
   inStock: boolean;
+  imageUrl?: string;
 }
 
 /**

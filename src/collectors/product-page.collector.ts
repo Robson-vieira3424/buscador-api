@@ -77,6 +77,7 @@ export class ProductPageCollector implements Collector {
           url,
           store,
           inStock: best.inStock,
+          imageUrl: this.image(product.image) ?? $('meta[property="og:image"]').attr('content'),
         };
       }
     }
@@ -107,6 +108,14 @@ export class ProductPageCollector implements Collector {
     const price = parsePrice(rawPrice);
     if (price == null) return null;
     const title = $('meta[property="og:title"]').attr('content') ?? $('title').text();
-    return { title: title.trim(), price, url, store, inStock: true };
+    return { title: title.trim(), price, url, store, inStock: true, imageUrl: $('meta[property="og:image"]').attr('content') };
+  }
+
+  /** JSON-LD "image" pode ser string, array de strings ou ImageObject. */
+  private image(img: any): string | undefined {
+    const first = Array.isArray(img) ? img[0] : img;
+    if (typeof first === 'string') return first;
+    if (first && typeof first.url === 'string') return first.url;
+    return undefined;
   }
 }

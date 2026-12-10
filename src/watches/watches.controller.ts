@@ -28,6 +28,12 @@ export class WatchesController {
     return this.watches.findAll();
   }
 
+  /** Para o painel: último preço, melhor cupom e distância do alvo de cada item. */
+  @Get('summary')
+  summary() {
+    return this.watches.summary();
+  }
+
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.watches.findOne(id);

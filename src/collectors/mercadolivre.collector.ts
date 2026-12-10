@@ -59,6 +59,7 @@ export class MercadoLivreCollector implements Collector {
         url: item.permalink,
         store: item.official_store_name ? `ML · ${item.official_store_name}` : 'mercadolivre',
         inStock: (item.available_quantity ?? 1) > 0,
+        imageUrl: item.thumbnail?.replace(/^http:/, 'https:'),
       }),
     );
   }

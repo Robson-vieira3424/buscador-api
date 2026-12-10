@@ -61,3 +61,59 @@ PATCH {{api}}/watches/1
 Content-Type: application/json
 
 { "targetPrice": 1899.90 }
+
+### ===================== CUPONS =====================
+
+### Cadastrar cupom com a regra em texto (igual ao campo "Regra" do painel)
+POST {{api}}/coupons
+Content-Type: application/json
+
+{
+  "code": "KABUM10",
+  "store": "kabum",
+  "rule": "10% até R$ 300, mín. R$ 3.000, em placas de vídeo",
+  "validUntil": "2026-12-31"
+}
+
+### Cadastrar cupom de "produtos selecionados" com o link da seleção (o buscador lê a lista)
+POST {{api}}/coupons
+Content-Type: application/json
+
+{
+  "code": "HARDWARE15",
+  "store": "kabum",
+  "discountType": "PERCENT",
+  "value": 15,
+  "maxDiscount": 500,
+  "selectionUrl": "https://www.kabum.com.br/hotsite/COLE-O-LINK-DA-SELECAO"
+}
+
+### Produtos com cupom ativo agora (seção do painel)
+GET {{api}}/coupons/active-products
+
+### Painel: itens com último preço, cupom e distância do alvo
+GET {{api}}/watches/summary
+
+### Cupons descobertos aguardando você
+GET {{api}}/coupons?status=PENDING
+
+### O que esse cupom faria nos seus produtos
+GET {{api}}/coupons/1/affected
+
+### Confirmar que o cupom vale (entra no cálculo e recheca a loja)
+PATCH {{api}}/coupons/1
+Content-Type: application/json
+
+{ "status": "ACTIVE" }
+
+### Ignorar
+PATCH {{api}}/coupons/1
+Content-Type: application/json
+
+{ "status": "IGNORED" }
+
+### Testar as fontes de cupom SEM gravar nada
+POST {{api}}/coupons/discover?dryRun=true
+
+### Rodar a descoberta agora (grava e avisa no Telegram)
+POST {{api}}/coupons/discover

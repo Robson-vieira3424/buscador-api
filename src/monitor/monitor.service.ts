@@ -1,9 +1,11 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerRegistry } from '@nestjs/schedule';
-import { Watch } from '@prisma/client';
+import { Coupon, Watch } from '@prisma/client';
 import { Offer } from '../collectors/collector.types';
 import { CollectorsService } from '../collectors/collectors.service';
+import { bestCoupon, CouponMatch } from '../coupons/coupon-matcher';
+import { CouponsService } from '../coupons/coupons.service';
 import { escapeHtml, TelegramService } from '../notifier/telegram.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -11,7 +13,10 @@ export interface CheckResult {
   watchId: number;
   name: string;
   offers: number;
-  best?: Offer;
+  best?: Offer & {
+    finalPrice: number;
+    coupon?: { id: number; code: string | null; discount: number; confidence: string };
+  };
   alerted?: string;
   error?: string;
 }
@@ -27,6 +32,7 @@ export class MonitorService implements OnApplicationBootstrap {
   constructor(
     private readonly prisma: PrismaService,
     private readonly collectors: CollectorsService,
+    private readonly coupons: CouponsService,
     private readonly telegram: TelegramService,
     private readonly config: ConfigService,
     private readonly scheduler: SchedulerRegistry,
@@ -41,7 +47,7 @@ export class MonitorService implements OnApplicationBootstrap {
   }
 
   /** Verifica todos os watches ativos, um de cada vez (para não martelar as lojas). */
-  async runAll(): Promise<CheckResult[]> {
+  async runAll(filter?: { store?: string }): Promise<CheckResult[]> {
     if (this.running) {
       this.logger.warn('Rodada anterior ainda em andamento, pulando');
       return [];
@@ -49,10 +55,17 @@ export class MonitorService implements OnApplicationBootstrap {
     this.running = true;
     const results: CheckResult[] = [];
     try {
-      const watches = await this.prisma.watch.findMany({ where: { active: true } });
+      await this.coupons.expireOld();
+      const coupons = await this.coupons.usable();
+      let watches = await this.prisma.watch.findMany({ where: { active: true } });
+      if (filter?.store) {
+        // só os watches daquela loja (usado quando um cupom novo é ativado)
+        const store = filter.store;
+        watches = watches.filter((w) => (w.url ?? '').includes(store) || (w.type === 'SEARCH' && store === 'mercadolivre'));
+      }
       const delay = Number(this.config.get('DELAY_BETWEEN_REQUESTS_MS') ?? 3000);
       for (const watch of watches) {
-        results.push(await this.check(watch));
+        results.push(await this.check(watch, { coupons }));
         await sleep(delay);
       }
       const alerts = results.filter((r) => r.alerted).length;
@@ -64,10 +77,11 @@ export class MonitorService implements OnApplicationBootstrap {
     return results;
   }
 
-  async check(watch: Watch, opts: { notify?: boolean } = {}): Promise<CheckResult> {
+  async check(watch: Watch, opts: { notify?: boolean; coupons?: Coupon[] } = {}): Promise<CheckResult> {
     const notify = opts.notify ?? true;
     const result: CheckResult = { watchId: watch.id, name: watch.name, offers: 0 };
     try {
+      const coupons = opts.coupons ?? (await this.coupons.usable());
       const offers = (await this.collectors.collect(watch)).filter((o) => o.inStock);
       result.offers = offers.length;
       if (!offers.length) {
@@ -75,9 +89,22 @@ export class MonitorService implements OnApplicationBootstrap {
         return result;
       }
 
-      const best = offers.reduce((a, b) => (b.price < a.price ? b : a));
-      result.best = best;
+      // melhor oferta = menor preço FINAL (depois do melhor cupom de cada uma)
+      const priced = offers.map((offer) => {
+        const match = bestCoupon(coupons, offer, watch.category);
+        return { offer, match, finalPrice: match ? match.finalPrice : offer.price };
+      });
+      const { offer: best, match, finalPrice } = priced.reduce((a, b) => (b.finalPrice < a.finalPrice ? b : a));
 
+      result.best = {
+        ...best,
+        finalPrice,
+        coupon: match
+          ? { id: match.coupon.id, code: match.coupon.code, discount: match.discount, confidence: match.confidence }
+          : undefined,
+      };
+
+      // média sempre do preço da loja (sem cupom), para cupom passageiro não distorcer
       const avg7d = await this.average(watch.id, 7);
       await this.prisma.pricePoint.create({
         data: {
@@ -87,17 +114,28 @@ export class MonitorService implements OnApplicationBootstrap {
           url: best.url,
           store: best.store,
           inStock: best.inStock,
+          imageUrl: best.imageUrl ?? null,
+          finalPrice: match ? match.finalPrice : null,
+          couponId: match?.coupon.id ?? null,
+          couponConfidence: match?.confidence ?? null,
         },
       });
       await this.touch(watch.id, null);
 
-      const reason = this.reason(watch, best.price, avg7d);
-      if (reason && (await this.shouldAlert(watch.id, best.price))) {
+      const reason = this.reason(watch, finalPrice, avg7d);
+      if (reason && (await this.shouldAlert(watch.id, finalPrice))) {
         result.alerted = reason;
         if (notify) {
-          await this.telegram.send(this.format(watch, best, reason, avg7d));
+          await this.telegram.send(this.format(watch, best, finalPrice, match, reason, avg7d));
           await this.prisma.alert.create({
-            data: { watchId: watch.id, price: best.price, url: best.url, reason },
+            data: {
+              watchId: watch.id,
+              price: finalPrice,
+              originalPrice: match ? best.price : null,
+              couponCode: match ? (match.coupon.code ?? '(via link)') : null,
+              url: best.url,
+              reason,
+            },
           });
         }
       }
@@ -145,19 +183,32 @@ export class MonitorService implements OnApplicationBootstrap {
     return this.prisma.watch.update({ where: { id }, data: { lastCheckedAt: new Date(), lastError } });
   }
 
-  private format(watch: Watch, best: Offer, reason: string, avg7d: { avg: number } | null): string {
+  private format(
+    watch: Watch,
+    best: Offer,
+    finalPrice: number,
+    match: CouponMatch | null,
+    reason: string,
+    avg7d: { avg: number } | null,
+  ): string {
     const emoji = { GPU: '🎮', SSD: '💾', CPU: '🧠', OTHER: '🔥' }[watch.category];
-    return [
-      `${emoji} <b>${escapeHtml(watch.name)}</b>`,
-      '',
-      `<b>${brl(best.price)}</b> — ${escapeHtml(reason)}`,
+    const lines: Array<string | null> = [`${emoji} <b>${escapeHtml(watch.name)}</b>`, ''];
+    if (match) {
+      const code = match.coupon.code ? `<code>${escapeHtml(match.coupon.code)}</code>` : 'pelo link do cupom';
+      lines.push(`<s>${brl(best.price)}</s> → <b>${brl(finalPrice)}</b> com cupom ${code}`);
+      lines.push(escapeHtml(reason));
+      if (match.confidence === 'PROBABLE') lines.push('⚠️ Cupom de regra geral — confira no carrinho');
+      if (match.coupon.validUntil) lines.push(`Cupom válido até ${match.coupon.validUntil.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`);
+    } else {
+      lines.push(`<b>${brl(finalPrice)}</b> — ${escapeHtml(reason)}`);
+    }
+    lines.push(
       avg7d ? `Média 7 dias: ${brl(avg7d.avg)}` : null,
       `Loja: ${escapeHtml(best.store)}`,
       `<i>${escapeHtml(best.title.slice(0, 120))}</i>`,
       '',
       `<a href="${escapeHtml(best.url)}">Abrir oferta</a>`,
-    ]
-      .filter((l) => l !== null)
-      .join('\n');
+    );
+    return lines.filter((l) => l !== null).join('\n');
   }
 }
