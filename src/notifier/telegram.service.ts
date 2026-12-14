@@ -21,7 +21,7 @@ export class TelegramService {
         chat_id: chatId,
         text: html,
         parse_mode: 'HTML',
-        disable_web_page_preview: false,
+        link_preview_options: { is_disabled: true },
       }),
     });
     if (!res.ok) throw new Error(`Telegram HTTP ${res.status}: ${await res.text()}`);

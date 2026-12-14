@@ -33,7 +33,7 @@ export interface DiscoveryReport {
 
 // produtos fora de hardware de PC — cupons só deles não interessam
 const OFF_TOPIC =
-  /\b(iphone|ipad|apple|macbook|airpods|jbl|fones?|caixas?\s+de\s+som|smartphones?|celulares?|notebooks?|smart\s*tv|tvs?|televis|ar[\s-]condicionado|geladeira|eletrodom|cadeiras?|headsets?|teclados?|mouses?|perif[ée]ricos|consoles?|playstation|xbox|nintendo|smartwatch|rel[óo]gio|impressoras?|c[âa]meras?|drones?|projetor|roteador|tablets?)\b/i;
+  /\b(iphone|ipad|apple|macbook|airpods|jbl|fones?|caixas?\s+de\s+som|smartphones?|celulares?|notebooks?|smart\s*tv|tvs?|televis\w*|ar[\s-]condicionado|geladeiras?|eletrodom\w*|cadeiras?|headsets?|teclados?|mouses?|perif[ée]ricos|consoles?|playstation|ps5|xbox|nintendo|smartwatch\w*|rel[óo]gios?|impressoras?|c[âa]meras?|drones?|projetor\w*|roteador\w*|tablets?|jogos?|games?|gta|gift\s*cards?|rob[ôo]s?|aspirador\w*|coolers?|water\s*coolers?|controles?|acess[óo]rios|monitor(?:es)?|gabinetes?|fontes?|mem[óo]rias?|placas?[\s-]m[ãa]e|webcams?|microfones?|estabilizador\w*|nobreaks?|kits?\s+upgrade|livros?|brinquedos?|ferramentas?)\b/i;
 // hardware que você monitora — se aparecer, o cupom interessa mesmo citando outra coisa
 const ON_TOPIC = /placas?\s+de\s+v[ií]deo|\bgpus?\b|\bssds?\b|processador|\bhardware\b|\bcpus?\b|\bradeon\b|\brtx\b|\bryzen\b/i;
 
@@ -164,45 +164,64 @@ export class CouponDiscoveryService implements OnApplicationBootstrap {
   private initialStatus(firstPurchaseOnly: boolean, scope: CouponInput['scope'], text = ''): CouponInput['status'] {
     if (firstPurchaseOnly) return 'IGNORED';
     // cupom de produto que você não monitora (iPad, JBL, ar-condicionado...) fica registrado como IGNORED, sem aviso
-    if (scope === 'UNKNOWN' && OFF_TOPIC.test(text) && !ON_TOPIC.test(text)) return 'IGNORED';
+    if (scope !== 'SITEWIDE' && OFF_TOPIC.test(text) && !ON_TOPIC.test(text)) return 'IGNORED';
     const auto = this.config.get('COUPON_AUTO_ACTIVATE') !== 'false';
     if (auto && (scope === 'SITEWIDE' || scope === 'CATEGORY')) return 'ACTIVE';
     return 'PENDING';
   }
 
+  /**
+   * Um aviso por rodada, só com o que importa:
+   * - ✅ cupons que VALEM para produtos que você monitora (lista confirma, ou regra geral ativa)
+   * - ❔ cupons genéricos ("produtos selecionados", sem produto citado) que PODEM valer
+   * Cupons de outros produtos/categorias ficam gravados em silêncio (veja GET /coupons).
+   */
   private async notify(created: Coupon[]) {
-    const relevant = created.filter((c) => c.status !== 'IGNORED');
-    for (const coupon of relevant.slice(0, 5)) {
+    const watched = await this.coupons.watchedCategories();
+    const valid: string[] = [];
+    const maybe: string[] = [];
+    let hot = false;
+
+    for (const coupon of created) {
+      if (coupon.status === 'IGNORED') continue;
+      const code = coupon.code ? `<code>${escapeHtml(coupon.code)}</code>` : '<i>sem código (via link)</i>';
+
       const affected = await this.coupons.affectedBy(coupon);
-      const hot = affected.some((a) => a.belowTarget);
-      const lines = [
-        `${hot ? '🚨 ' : ''}🎟️ <b>Cupom novo na ${escapeHtml(coupon.store)}</b>${coupon.code ? `: <code>${escapeHtml(coupon.code)}</code>` : ''}`,
-        escapeHtml(ruleText(coupon)),
-        `<i>${escapeHtml(coupon.title.slice(0, 140))}</i>`,
-      ];
       if (affected.length) {
-        lines.push('', '✅ <b>Vale para:</b>');
-        for (const a of affected.slice(0, 5)) {
-          const flag = a.belowTarget ? ' 🚨 <b>abaixo do seu alvo!</b>' : '';
-          lines.push(`• ${escapeHtml(a.name)}: <s>${brl(a.price)}</s> → <b>${brl(a.finalPrice)}</b>${a.confidence === 'PROBABLE' ? ' (conferir)' : ''}${flag}`);
+        for (const a of affected.slice(0, 3)) {
+          hot ||= a.belowTarget;
+          valid.push(
+            `• ${code} ${escapeHtml(ruleText(coupon))}\n  ${escapeHtml(a.name)}: <s>${brl(a.price)}</s> → <b>${brl(a.finalPrice)}</b>` +
+              `${a.confidence === 'PROBABLE' ? ' 🟡 conferir no carrinho' : ' 🟢'}${a.belowTarget ? ' 🚨 <b>no seu alvo!</b>' : ''}`,
+          );
         }
-      } else {
-        const hypo = await this.coupons.hypothetical(coupon);
-        if (hypo.length) {
-          lines.push('', 'Não consegui confirmar se vale para as suas placas. <b>Se valer:</b>');
-          for (const h of hypo.slice(0, 3)) lines.push(`• ${escapeHtml(h.name)}: <s>${brl(h.price)}</s> → ${brl(h.finalPrice)}`);
-          lines.push(`Para ativar: <code>PATCH /coupons/${coupon.id}</code> com status ACTIVE (ou pelo painel)`);
-        }
+        continue;
       }
-      if (coupon.sourceUrl) lines.push('', `<a href="${escapeHtml(coupon.sourceUrl)}">Ver na fonte</a>`);
-      try {
-        await this.telegram.send(lines.join('\n'));
-      } catch (err) {
-        this.logger.warn(`Falha ao avisar cupom ${coupon.id}: ${(err as Error).message}`);
+
+      // categoria que você não monitora (ex.: cupom só de SSD e você só monitora GPU): silencioso
+      if (coupon.scope === 'CATEGORY' && !coupon.categories.some((c) => watched.has(c))) continue;
+      // genérico, sem lista: pode valer — mostra o "se valer" com o melhor caso
+      if (coupon.status === 'PENDING' && (coupon.scope === 'UNKNOWN' || coupon.scope === 'LISTED')) {
+        const hypo = (await this.coupons.hypothetical(coupon)).sort((a, b) => a.finalPrice - b.finalPrice)[0];
+        maybe.push(
+          `• ${code} ${escapeHtml(coupon.title.slice(0, 90))}` +
+            (hypo ? `\n  se valer: ${escapeHtml(hypo.name)} → ${brl(hypo.finalPrice)}` : '') +
+            ` · <code>/coupons/${coupon.id}</code>`,
+        );
       }
     }
-    if (relevant.length > 5) {
-      await this.telegram.send(`🎟️ E mais ${relevant.length - 5} cupom(ns) novo(s) — veja em GET /coupons?status=PENDING`).catch(() => undefined);
+
+    if (!valid.length && !maybe.length) return;
+    const lines = [`${hot ? '🚨 ' : ''}🎟️ <b>Cupons novos</b>`];
+    if (valid.length) lines.push('', '<b>✅ Valem para o que você monitora</b>', ...valid.slice(0, 8));
+    if (maybe.length) {
+      lines.push('', '<b>❔ Podem valer</b> (a loja não diz quais produtos; ative se conferir)', ...maybe.slice(0, 5));
+      if (maybe.length > 5) lines.push(`… e mais ${maybe.length - 5} em GET /coupons?status=PENDING`);
+    }
+    try {
+      await this.telegram.send(lines.join('\n'));
+    } catch (err) {
+      this.logger.warn(`Falha ao avisar cupons: ${(err as Error).message}`);
     }
   }
 }

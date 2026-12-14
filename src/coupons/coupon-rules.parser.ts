@@ -50,7 +50,9 @@ export function parseCouponText(text: string, now = new Date()): ParsedRules {
 
   // código: "cupom: ABC10", "código ABC10", "use ABC10"
   const code =
-    t.match(/(?:cupom|c[óo]digo|code|use|utilize)\s*[:\-"“]?\s*"?([A-Z0-9][A-Z0-9_-]{3,19})\b/)?.[1] ??
+    // "Cupom: SSDPROMO" tem prioridade; a palavra-chave não diferencia maiúsculas, o código sim
+    t.match(/[Cc]upom\s*:\s*"?([A-Z0-9][A-Z0-9_-]{3,19})\b/)?.[1] ??
+    t.match(/(?:[Cc]upom|[Cc][óo]digo|[Cc]ode|[Uu]se|[Uu]tilize)\s*[:\-"“]?\s*"?([A-Z0-9][A-Z0-9_-]{3,19})\b/)?.[1] ??
     t.match(/\b([A-Z]{2,}[A-Z0-9]*\d+[A-Z0-9]*)\b/)?.[1];
   if (code && !NOT_CODES.has(code.toUpperCase())) out.code = code.toUpperCase();
 

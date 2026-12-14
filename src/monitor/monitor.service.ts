@@ -154,7 +154,7 @@ export class MonitorService implements OnApplicationBootstrap {
     // só confia na média com pelo menos 3 coletas anteriores
     if (watch.dropPercent && avg7d && avg7d.count >= 3) {
       const drop = ((avg7d.avg - price) / avg7d.avg) * 100;
-      if (drop >= watch.dropPercent) return `${drop.toFixed(0)}% abaixo da média de 7 dias`;
+      if (drop >= watch.dropPercent) return `${drop.toFixed(0)}% abaixo do preço normal dos últimos 7 dias`;
     }
     return null;
   }
@@ -169,14 +169,20 @@ export class MonitorService implements OnApplicationBootstrap {
     return !last || price < Number(last.price);
   }
 
+  /**
+   * Preço "normal" dos últimos dias = MEDIANA (não média): um pico isolado na página da loja
+   * (ex.: R$ 7.999 por algumas horas) não infla a referência e não gera alerta falso de queda.
+   */
   private async average(watchId: number, days: number) {
-    const agg = await this.prisma.pricePoint.aggregate({
+    const rows = await this.prisma.pricePoint.findMany({
       where: { watchId, collectedAt: { gte: new Date(Date.now() - days * 86_400_000) } },
-      _avg: { price: true },
-      _count: true,
+      select: { price: true },
     });
-    if (!agg._count || agg._avg.price == null) return null;
-    return { avg: Number(agg._avg.price), count: agg._count };
+    if (!rows.length) return null;
+    const sorted = rows.map((r) => Number(r.price)).sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    return { avg: median, count: sorted.length };
   }
 
   private touch(id: number, lastError: string | null) {
@@ -203,7 +209,7 @@ export class MonitorService implements OnApplicationBootstrap {
       lines.push(`<b>${brl(finalPrice)}</b> — ${escapeHtml(reason)}`);
     }
     lines.push(
-      avg7d ? `Média 7 dias: ${brl(avg7d.avg)}` : null,
+      avg7d ? `Preço normal (mediana 7 dias): ${brl(avg7d.avg)}` : null,
       `Loja: ${escapeHtml(best.store)}`,
       `<i>${escapeHtml(best.title.slice(0, 120))}</i>`,
       '',

@@ -34,6 +34,8 @@ function textOf($: cheerio.CheerioAPI, el: Element): string {
 
 // cashback não é cupom: "+ até 12% de cashback", "1,1% de volta em cashback"
 const CASHBACK = /\+?\s*(?:at[ée]\s+)?\d{1,2}(?:[.,]\d{1,2})?\s*%\s*(?:de\s+)?(?:volta\s+(?:em\s+)?)?cashback/gi;
+const SHOWCASE = /a\s+partir\s+de\s+r\$|\bat[ée]\s+\d{1,2}\s*%|lista\s+exclusiva/i;
+const APPLY_CODE = /cupom\s*:|c[óo]digo|aplicando\s+(?:o\s+)?cupom|usando\s+(?:o\s+)?cupom|use\s+o\s+cupom/i;
 // banners e textos institucionais da página
 const NOISE = /extens[ãa]o|links?\s+de\s+afiliados|termos\s+de\s+uso|baixe\s+o\s+app|adicionar\s+ao/i;
 
@@ -53,6 +55,10 @@ export function extractCoupons(html: string, pageUrl: string, storeDomain: strin
     const text = clean(textOf($, el as Element)).replace(CASHBACK, '').trim();
     if (text.length < 15 || text.length > 600) return;
     if (NOISE.test(text)) return;
+    // vários "Cupom: XXX" no mesmo bloco = lista de cupons, não um cupom (usa os filhos)
+    if ((text.match(/cupom\s*:/gi) ?? []).length > 1) return;
+    // vitrine de ofertas, não cupom: "até 80% OFF", "a partir de R$ 449", sem código para aplicar
+    if (SHOWCASE.test(text) && !APPLY_CODE.test(text)) return;
     if (!COUPON_WORDS.test(text)) return;
     // descontos distintos ("10% OFF" repetido no selo e no texto conta uma vez só)
     const hits = new Set((text.match(DISCOUNT) ?? []).map((h) => h.toLowerCase().replace(/[^\d,.%r$]/g, '')));
@@ -110,6 +116,19 @@ export function extractCoupons(html: string, pageUrl: string, storeDomain: strin
         candidate.selectionUrl = abs;
       }
     });
+
+    if (!candidate.link) {
+      $el.find('[data-href], [data-url], [data-link], [data-redirect], [data-out]').addBack('[data-href], [data-url], [data-link], [data-redirect], [data-out]').each((_, node) => {
+        if (candidate.link) return;
+        const a = (node as Element).attribs ?? {};
+        const raw = a['data-href'] ?? a['data-url'] ?? a['data-link'] ?? a['data-redirect'] ?? a['data-out'];
+        try {
+          if (raw) candidate.link = new URL(raw, pageUrl).toString();
+        } catch {
+          /* ignora */
+        }
+      });
+    }
 
     out.push(candidate);
   }

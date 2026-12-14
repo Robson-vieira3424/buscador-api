@@ -234,6 +234,12 @@ export class CouponsService {
       .filter((r): r is NonNullable<typeof r> => !!r && r.discount > 0);
   }
 
+  /** Categorias dos produtos que você monitora (watches ativos). */
+  async watchedCategories(): Promise<Set<Watch['category']>> {
+    const rows = await this.prisma.watch.findMany({ where: { active: true }, select: { category: true }, distinct: ['category'] });
+    return new Set(rows.map((r) => r.category));
+  }
+
   async latestPrices() {
     const watches = await this.prisma.watch.findMany({ where: { active: true } });
     return Promise.all(
