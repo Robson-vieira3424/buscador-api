@@ -33,10 +33,23 @@ export interface CouponInput {
   rawText?: string | null;
 }
 
-export function dedupeKey(c: Pick<CouponInput, 'store' | 'code' | 'discountType' | 'value' | 'minPurchase' | 'maxDiscount' | 'selectionUrl'>): string {
-  const parts = [normalizeStore(c.store), (c.code ?? '').toUpperCase(), c.discountType, Number(c.value), c.minPurchase ?? '', c.maxDiscount ?? ''];
-  if (!c.code) parts.push(c.selectionUrl ?? '');
-  return parts.join('|');
+/**
+ * Identidade do cupom para não cadastrar o mesmo duas vezes.
+ * Com código: loja + código (o texto em volta varia entre carregamentos da página).
+ * Sem código: loja + desconto + título normalizado (ou o link da seleção, se houver).
+ */
+export function dedupeKey(
+  c: Pick<CouponInput, 'store' | 'code' | 'discountType' | 'value' | 'selectionUrl'> & { title?: string | null },
+): string {
+  const store = normalizeStore(c.store);
+  if (c.code) return `${store}|${c.code.toUpperCase()}`;
+  const title = (c.title ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 60);
+  return [store, c.discountType, Number(c.value), c.selectionUrl ?? title].join('|');
 }
 
 export function ruleText(c: Coupon): string {

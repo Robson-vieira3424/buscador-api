@@ -18,4 +18,5 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/prisma ./prisma
 COPY package.json ./
 EXPOSE 3010
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]
+# exec: o Node vira o processo principal e recebe o sinal de desligar (docker stop/recreate)
+CMD ["sh", "-c", "npx prisma migrate deploy && exec node dist/main.js"]
